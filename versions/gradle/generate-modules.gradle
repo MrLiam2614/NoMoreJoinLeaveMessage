@@ -1,0 +1,92 @@
+tasks.register('generateVersionModules') {
+
+    group = '00 - Release'
+    description = 'Generates Minecraft version modules'
+
+    def manifestFile = rootProject.file(
+            'versions/minecraft.properties'
+    )
+
+    def templateFile = rootProject.file(
+            'versions/gradle/module.gradle.template'
+    )
+
+    def outputDirectory = rootProject.file(
+            'versions/generated'
+    )
+
+    inputs.file(manifestFile)
+    inputs.file(templateFile)
+    inputs.property('loaderVersion', rootProject.fabric_loader_version)
+
+    doLast {
+
+        def targets = new Properties()
+
+        manifestFile.withInputStream {
+            targets.load(it)
+        }
+
+        def template = templateFile.getText('UTF-8')
+
+        outputDirectory.mkdirs()
+
+        targets.stringPropertyNames().sort().each { mc ->
+
+            if (!(mc ==~ /\d+\.\d+(\.\d+)?/)) {
+                throw new GradleException(
+                        "Invalid Minecraft version: ${mc}"
+                )
+            }
+
+            def fabricApi = targets.getProperty(mc)
+            def parts = mc.tokenize('.').collect {
+                it.toInteger()
+            }
+
+            def modern = parts[0] >= 26
+
+            def minor = parts[1]
+            def patch = parts.size() > 2 ? parts[2] : 0
+
+            def javaVersion = modern ? 25 : (
+                    minor >= 21 ||
+                            (minor == 20 && patch >= 5)
+            ) ? 21 : 17
+
+            def loomPlugin = modern
+                    ? 'net.fabricmc.fabric-loom'
+                    : 'net.fabricmc.fabric-loom-remap'
+
+            def moduleDir = new File(outputDirectory, mc)
+
+            moduleDir.mkdirs()
+
+            // Generate build.gradle
+
+            new File(moduleDir, 'build.gradle').setText(
+                    template.replace('@LOOM_PLUGIN@', loomPlugin),
+                    'UTF-8'
+            )
+
+            // Generate gradle.properties
+
+            new File(moduleDir, 'gradle.properties').setText(
+                    """\
+minecraft_version=${mc}
+minecraft_range=${mc}
+loader_version=${rootProject.fabric_loader_version}
+fabric_version=${fabricApi}
+java_version=${javaVersion}
+""".stripIndent(),
+                    'UTF-8'
+            )
+
+            println "[MultiVersion] Generated Minecraft ${mc} (Java ${javaVersion})"
+        }
+
+        println ""
+        println "[MultiVersion] Generated ${targets.size()} modules."
+        println "[MultiVersion] Reload the Gradle project."
+    }
+}

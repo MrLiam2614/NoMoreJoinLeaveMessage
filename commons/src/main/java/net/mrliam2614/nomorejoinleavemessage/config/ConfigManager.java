@@ -1,7 +1,7 @@
 package net.mrliam2614.nomorejoinleavemessage.config;
 
-import net.mrliam2614.nomorejoinleavemessage.config.annotation.ConfigField;
-import net.mrliam2614.nomorejoinleavemessage.config.annotation.ConfigFile;
+import net.mrliam2614.nomorejoinleavemessage.config.annotations.ConfigField;
+import net.mrliam2614.nomorejoinleavemessage.config.annotations.ConfigFile;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.InputStream;
@@ -36,7 +36,13 @@ public class ConfigManager {
                         ConfigField configField = field.getAnnotation(ConfigField.class);
                         if (configField != null) {
                             field.setAccessible(true);
-                            field.set(config, data.get(configField.path()));
+                            if (data != null && data.containsKey(configField.path())) {
+                                Object value = data.get(configField.path());
+
+                                if (value != null) {
+                                    field.set(config, value);
+                                }
+                            }
                         }
                     }
                     if (in != null)

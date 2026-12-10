@@ -4,6 +4,30 @@ pluginManagement {
             name = 'Fabric'
             url = 'https://maven.fabricmc.net/'
         }
+        mavenCentral()
         gradlePluginPortal()
+    }
+}
+
+rootProject.name = 'NoMoreJoinLeaveMessage'
+
+include ':commons'
+include ':versions'
+
+def targets = new Properties()
+
+file('versions/minecraft.properties').withInputStream {
+    targets.load(it)
+}
+
+targets.stringPropertyNames().sort().each { mc ->
+
+    def directory = file("versions/generated/${mc}")
+
+    if (new File(directory, 'build.gradle').isFile()) {
+
+        include ":versions:${mc}"
+
+        project(":versions:${mc}").projectDir = directory
     }
 }

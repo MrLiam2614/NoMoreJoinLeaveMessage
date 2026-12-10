@@ -1,11 +1,9 @@
-package net.mrliam2614.nomorejoinleavemessage.config.annotation;
+package net.mrliam2614.nomorejoinleavemessage.config.annotations;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 
 @Retention(RetentionPolicy.RUNTIME)
-public @interface ConfigFile {
-    String name();
-
+public @interface ConfigField {
     String path();
 }

@@ -1,104 +1,176 @@
+import groovy.json.JsonOutput
+
 plugins {
-    id 'fabric-loom' version '1.9-SNAPSHOT'
-    id 'maven-publish'
+    id 'base'
+    id 'net.fabricmc.fabric-loom-remap' version '1.19.7' apply false
+    id 'net.fabricmc.fabric-loom' version '1.19.7' apply false
 }
 
-version = project.mod_version
-group = project.maven_group
+allprojects {
+    group = rootProject.maven_group
+    version = rootProject.mod_version
 
-base {
-    archivesName = project.archives_base_name
-}
-
-loom {
-    splitEnvironmentSourceSets()
-
-    mods {
-        "nomorejoinleavemessage" {
-            sourceSet sourceSets.main
-            sourceSet sourceSets.client
+    repositories {
+        mavenCentral()
+        maven {
+            url = 'https://maven.fabricmc.net/'
         }
     }
 }
 
-repositories {
-    mavenCentral()
-    maven { url 'https://oss.sonatype.org/content/repositories/snapshots' }
-    // Add repositories to retrieve artifacts from in here.
-    // You should only use this when depending on other mods because
-    // Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
-    // See https://docs.gradle.org/current/userguide/declaring_repositories.html
-    // for more information about repositories.
+def versionModules = project(':versions')
+        .childProjects.values().sort { it.name }
+
+def minecraftTargets = new Properties()
+
+file('versions/minecraft.properties').withInputStream {
+    minecraftTargets.load(it)
+}
+
+versionModules.each { module ->
+
+    def mc = module.name
+
+    def modern = mc.startsWith('26.')
+
+    module.ext.minecraftTarget = mc
+    module.ext.fabricApiTarget = minecraftTargets.getProperty(mc)
+
+    module.pluginManager.apply(
+            modern
+                    ? 'net.fabricmc.fabric-loom'
+                    : 'net.fabricmc.fabric-loom-remap'
+    )
+
+    module.apply from: rootProject.file(
+            'versions/gradle/fabric-common.gradle'
+    )
+}
+
+// Universal JAR dependencies
+
+configurations {
+    universalModules {
+        canBeConsumed = false
+        canBeResolved = true
+        transitive = false
+    }
 }
 
 dependencies {
-    // To change the versions see the gradle.properties file
-    minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings loom.officialMojangMappings()
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-    implementation 'org.yaml:snakeyaml:1.8'
-
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-    compileOnly 'org.projectlombok:lombok:1.18.30'
-    annotationProcessor 'org.projectlombok:lombok:1.18.30'
-}
-
-processResources {
-    inputs.property "version", project.version
-    inputs.property "minecraft_version", project.minecraft_version
-    inputs.property "loader_version", project.loader_version
-    filteringCharset "UTF-8"
-
-    filesMatching("fabric.mod.json") {
-        expand "version": project.version,
-                "minecraft_version": project.minecraft_version,
-                "loader_version": project.loader_version
+    versionModules.each { module ->
+        add('universalModules', project(
+                path: module.path,
+                configuration: 'universalArtifact'
+        ))
     }
 }
 
-def targetJavaVersion = 21
-tasks.withType(JavaCompile).configureEach {
-    // ensure that the encoding is set to UTF-8, no matter what the system default is
-    // this fixes some edge cases with special characters not displaying correctly
-    // see http://yodaconditions.net/blog/fix-for-java-file-encoding-problems-with-gradle.html
-    // If Javadoc is generated, this must be specified in that task too.
-    it.options.encoding = "UTF-8"
-    if (targetJavaVersion >= 10 || JavaVersion.current().isJava10Compatible()) {
-        it.options.release.set(targetJavaVersion)
-    }
-}
+// Generate universal Fabric metadata
 
-java {
-    def javaVersion = JavaVersion.toVersion(targetJavaVersion)
-    if (JavaVersion.current() < javaVersion) {
-        toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
-    }
-    // Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
-    // if it is present.
-    // If you remove this line, sources will not be generated.
-    withSourcesJar()
-}
+def metadataFile = layout.buildDirectory.file(
+        'generated/universal/fabric.mod.json'
+)
 
-jar {
-    from("LICENSE") {
-        rename { "${it}_${project.archivesBaseName}" }
-    }
-}
+def metadata = [
+        schemaVersion: 1,
+        id: mod_id,
+        version: mod_version,
+        name: mod_name,
+        description: mod_description,
+        authors: [mod_author],
+        license: mod_license,
+        environment: '*',
+        icon: "assets/${mod_id}/icon.png",
 
-// configure the maven publication
-publishing {
-    publications {
-        create("mavenJava", MavenPublication) {
-            artifactId = project.archives_base_name
-            from components.java
+        depends: [
+                fabricloader: '>=0.16.9',
+                java: '>=17',
+                ("${mod_id}_impl"): '*'
+        ],
+
+        jars: versionModules.collect { module ->
+            [file: "META-INF/jars/${module.name}.jar".toString()]
         }
-    }
+]
 
-    // See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
-    repositories {
-        // Add repositories to publish to here.
-        // Notice: This block does NOT have the same function as the block in the top level.
-        // The repositories here will be used for publishing your artifact, not for
-        // retrieving dependencies.
+def metadataJson = JsonOutput.prettyPrint(
+        JsonOutput.toJson(metadata)
+)
+
+tasks.register('generateUniversalMetadata') {
+    inputs.property('metadata', metadataJson)
+    outputs.file(metadataFile)
+
+    doLast {
+        def output = metadataFile.get().asFile
+        output.parentFile.mkdirs()
+        output.setText(metadataJson, 'UTF-8')
     }
 }
+
+// Universal release
+
+tasks.register('buildAllVersions', Jar) {
+    group = '00 - Release'
+    description = 'Builds the universal multi-version JAR'
+
+    dependsOn 'generateUniversalMetadata'
+    dependsOn versionModules.collect { "${it.path}:build" }
+
+    archiveFileName.set(
+            "${archives_base_name}-${mod_version}.jar"
+    )
+
+    destinationDirectory.set(
+            layout.buildDirectory.dir('libs')
+    )
+
+    from(metadataFile)
+
+    from(configurations.universalModules) {
+        into 'META-INF/jars'
+    }
+
+    from('versions/shared-resources') {
+        include 'assets/**'
+    }
+
+    from('LICENSE.txt')
+
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+tasks.named('assemble') {
+    dependsOn 'buildAllVersions'
+}
+
+// Individual version tasks
+
+versionModules.each { module ->
+
+    def mc = module.name
+
+    tasks.register("runClient-${mc}") {
+        group = '01 - Minecraft Client'
+        description = "Starts Minecraft ${mc}"
+        dependsOn "${module.path}:runClient"
+    }
+
+    tasks.register("runServer-${mc}") {
+        group = '02 - Minecraft Server'
+        description = "Starts Minecraft server ${mc}"
+        dependsOn "${module.path}:runServer"
+    }
+
+    tasks.register("build-${mc}") {
+        group = '03 - Minecraft Build'
+        description = "Builds Minecraft ${mc}"
+        dependsOn "${module.path}:build"
+    }
+}
+
+apply from: rootProject.file(
+        'versions/gradle/generate-modules.gradle'
+)

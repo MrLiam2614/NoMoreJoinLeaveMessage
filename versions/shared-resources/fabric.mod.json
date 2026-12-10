@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}_impl",
+  "version": "${version}",
+  "name": "${mod_name} - Implementation",
+  "description": "${mod_description}",
+  "authors": ["${mod_author}"],
+  "license": "${mod_license}",
+  "icon": "assets/nomorejoinleavemessage/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "net.mrliam2614.nomorejoinleavemessage.NoMoreJoinLeaveMessage"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": "*",
+    "minecraft": "${minecraft_version}",
+    "java": ">=${java_version}"
+  }
+}

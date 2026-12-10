@@ -3,8 +3,8 @@ package net.mrliam2614.nomorejoinleavemessage.config.impl;
 
 import lombok.Getter;
 import lombok.Setter;
-import net.mrliam2614.nomorejoinleavemessage.config.annotation.ConfigField;
-import net.mrliam2614.nomorejoinleavemessage.config.annotation.ConfigFile;
+import net.mrliam2614.nomorejoinleavemessage.config.annotations.ConfigField;
+import net.mrliam2614.nomorejoinleavemessage.config.annotations.ConfigFile;
 
 @Getter
 @Setter
@@ -14,4 +14,6 @@ public class NotificationConfig {
     private boolean joinMessage = false;
     @ConfigField(path = "leaveMessage")
     private boolean leaveMessage = false;
+    @ConfigField(path = "disableOnConsole")
+    private boolean disableOnConsole = false;
 }

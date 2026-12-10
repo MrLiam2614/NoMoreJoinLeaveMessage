@@ -1,0 +1,5 @@
+plugins {
+    id '@LOOM_PLUGIN@'
+}
+
+apply from: rootProject.file('versions/gradle/fabric-common.gradle')

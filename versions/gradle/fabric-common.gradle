@@ -1,0 +1,131 @@
+def config = new Properties()
+
+file('gradle.properties').withInputStream {
+    config.load(it)
+}
+
+def mcVersion = project.minecraftTarget
+def loaderVersion = rootProject.fabric_loader_version
+def fabricVersion = project.fabricApiTarget
+def mcRange = mcVersion
+
+def javaVersion
+
+if (mcVersion.startsWith('26.')) {
+    javaVersion = 25
+} else {
+    def parts = mcVersion.tokenize('.').collect {
+        it.toInteger()
+    }
+
+    def minor = parts[1]
+    def patch = parts.size() > 2 ? parts[2] : 0
+
+    javaVersion = (
+            minor >= 21 ||
+                    (minor == 20 && patch >= 5)
+    ) ? 21 : 17
+}
+
+def remapped = plugins.hasPlugin(
+        'net.fabricmc.fabric-loom-remap'
+)
+
+base {
+    archivesName = "${rootProject.archives_base_name}-${project.name}"
+}
+
+loom {
+    mods {
+        "nomorejoinleavemessage" {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${mcVersion}"
+
+    if (remapped) {
+        mappings loom.officialMojangMappings()
+
+        modImplementation "net.fabricmc:fabric-loader:${loaderVersion}"
+        modImplementation "net.fabricmc.fabric-api:fabric-api:${fabricVersion}"
+    } else {
+        implementation "net.fabricmc:fabric-loader:${loaderVersion}"
+        implementation "net.fabricmc.fabric-api:fabric-api:${fabricVersion}"
+    }
+
+    implementation project(':commons')
+    include project(':commons')
+
+    implementation "org.yaml:snakeyaml:${rootProject.snakeyaml_version}"
+    include "org.yaml:snakeyaml:${rootProject.snakeyaml_version}"
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(javaVersion)
+    }
+
+    withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release.set(javaVersion)
+}
+
+sourceSets {
+    main {
+        java.setSrcDirs([
+                rootProject.file('versions/shared-java')
+        ])
+
+        resources.setSrcDirs([
+                rootProject.file('versions/shared-resources')
+        ])
+    }
+}
+
+processResources {
+    def properties = [
+            version: rootProject.mod_version,
+            mod_id: rootProject.mod_id,
+            mod_name: rootProject.mod_name,
+            mod_description: rootProject.mod_description,
+            mod_author: rootProject.mod_author,
+            mod_license: rootProject.mod_license,
+            minecraft_version: mcRange,
+            loader_version: loaderVersion,
+            java_version: javaVersion
+    ]
+
+    inputs.properties(properties)
+    filteringCharset = 'UTF-8'
+
+    filesMatching('fabric.mod.json') {
+        expand properties
+    }
+}
+
+// Expose the correct production JAR
+
+def productionTask = plugins.hasPlugin(
+        'net.fabricmc.fabric-loom-remap'
+) ? 'remapJar' : 'jar'
+
+tasks.named(productionTask) {
+    archiveFileName.set("${project.name}.jar")
+}
+
+configurations {
+    universalArtifact {
+        canBeConsumed = true
+        canBeResolved = false
+    }
+}
+
+artifacts {
+    add('universalArtifact', tasks.named(productionTask))
+}
